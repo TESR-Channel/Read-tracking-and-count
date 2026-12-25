@@ -324,8 +324,40 @@ export function groupParcels(parcels, sortBy = 'tracking') {
     const unit = mostCommon(g.parcels.map(x => x.unit).filter(Boolean)) || 'ชิ้น';
     return { name: g.name, unit, groups, totalParcels: g.parcels.length, totalUnits: g.parcels.reduce((a, b) => a + b.qty, 0) };
   });
-  products.sort((a, b) => b.totalParcels - a.totalParcels);
+  // เรียงสินค้า: จัดเป็นตระกูลเดียวกัน (เช่น Kettlebell ทุกสี/ทุกน้ำหนัก) แล้วเรียงตาม น้ำหนัก → สี
+  for (const g of products) Object.assign(g, variantOf(g.name));
+  const famTotal = new Map();
+  for (const g of products) famTotal.set(g.family, (famTotal.get(g.family) || 0) + g.totalParcels);
+  products.sort((a, b) =>
+    (famTotal.get(b.family) - famTotal.get(a.family)) ||
+    a.family.localeCompare(b.family, 'th') ||
+    (a.weight - b.weight) ||
+    (a.colorRank - b.colorRank) ||
+    (b.totalParcels - a.totalParcels) ||
+    a.name.localeCompare(b.name, 'th'));
   return products;
+}
+
+/* ลำดับสี: เขียว > ชมพู > ฟ้า > ม่วง (สีอื่นต่อท้าย) */
+const COLOR_ORDER = [
+  /เขียว|green/i,
+  /ชมพู|pink/i,
+  /ฟ้า|น้ำเงิน|blue/i,
+  /ม่วง|purple/i,
+];
+const WEIGHT_RE = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|กก\.?|กิโล(?:กรัม)?)/i;
+const COLOR_RE = /สี\S*?(?=[-\s,)]|$)|\b(?:green|pink|blue|purple|red|black|white|grey|gray|yellow|orange)\b/gi;
+
+export function variantOf(name) {
+  const w = name.match(WEIGHT_RE);
+  const weight = w ? parseFloat(w[1]) : Infinity;
+  let colorRank = COLOR_ORDER.findIndex(re => re.test(name));
+  if (colorRank < 0) colorRank = COLOR_ORDER.length;
+  // ชื่อตระกูล = ชื่อสินค้าที่ตัดสี/น้ำหนักออก
+  let family = name.replace(/\([^()]*\)\s*$/, '');
+  if (family === name) family = name.replace(WEIGHT_RE, '').replace(COLOR_RE, '');
+  family = family.replace(/[\s\-,]+/g, ' ').trim().toLowerCase() || name.toLowerCase();
+  return { family, weight, colorRank };
 }
 
 function mostCommon(arr) {
